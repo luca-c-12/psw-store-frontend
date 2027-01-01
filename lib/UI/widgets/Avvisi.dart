@@ -46,7 +46,7 @@ Future<bool> chiediConferma(BuildContext context, String domanda) async {
 
 /// Schema comune alle operazioni asincrone di una pagina: accende un indicatore, esegue l'operazione,
 /// mostra il messaggio o l'errore, spegne l'indicatore.
-///   class _XxxState extends State<Xxx> with AzioniPagina<Xxx> { ... }
+///   `class _XxxState extends State<Xxx> with AzioniPagina<Xxx> { ... }`
 ///   esegui(() => Model.sharedInstance.rimuoviDalCarrello(codice), imposta: (v) => _invio = v);
 mixin AzioniPagina<T extends StatefulWidget> on State<T> {
 

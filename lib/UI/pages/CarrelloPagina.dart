@@ -1,14 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:psw_frontend/UI/pages/Storico.dart';
+import 'package:psw_frontend/UI/Percorsi.dart';
 import 'package:psw_frontend/UI/widgets/Avvisi.dart';
 import 'package:psw_frontend/UI/widgets/Footer.dart';
 import 'package:psw_frontend/model/Model.dart';
 import 'package:psw_frontend/model/objects/Carrello.dart';
 import 'package:psw_frontend/model/support/Formati.dart';
-import 'package:psw_frontend/UI/pages/DettaglioProdotto.dart';
-import 'package:psw_frontend/UI/pages/LogIn.dart';
 import 'package:psw_frontend/UI/widgets/ProductCard.dart';
 import 'package:flutter/services.dart';
 
@@ -23,6 +21,9 @@ class CarrelloPagina extends StatefulWidget {
 
 class _CarrelloPaginaState extends State<CarrelloPagina>
     with AzioniPagina<CarrelloPagina> {
+  /// Sotto questa larghezza (telefono) righe e riepilogo si dispongono su più righe.
+  static const double LARGHEZZA_MINIMA_RIGA_UNICA = 520;
+
   bool _caricamento = false; // true mentre si scarica il carrello
   bool _invio = false; // true mentre è in corso una modifica o il checkout
 
@@ -79,12 +80,7 @@ class _CarrelloPaginaState extends State<CarrelloPagina>
             context,
             "Ordine n. ${ordine.idOrdine} confermato: pagati ${formattaEuro(ordine.totalePagato)}",
           );
-          Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (context) =>
-                  RiepilogoOrdine(idOrdine: ordine.idOrdine, ordine: ordine),
-            ),
-          );
+          Navigator.of(context).push(paginaOrdine(ordine.idOrdine, ordine: ordine));
         }
       },
       imposta: (v) => _invio = v,
@@ -97,8 +93,9 @@ class _CarrelloPaginaState extends State<CarrelloPagina>
     if (!await chiediConferma(
       context,
       "Togliere tutti i prodotti dal carrello?",
-    ))
+    )) {
       return;
+    }
     if (!mounted) return;
     await esegui(
       () => Model.sharedInstance.svuotaCarrello(),
@@ -106,18 +103,14 @@ class _CarrelloPaginaState extends State<CarrelloPagina>
     );
   }
 
-  /// Per chi non ha fatto login: porta alla tab "Accedi" (l'ultima). Se il carrello è stato aperto
-  /// sopra un'altra pagina (es. "Vai al carrello" dal dettaglio prodotto) le tab non ci sono:
-  /// si apre il login sopra il carrello, che dopo l'accesso torna visibile già unito.
-  void _vaiAlLogin() {
-    TabController? tab = DefaultTabController.maybeOf(context);
-    if (tab != null) {
-      tab.animateTo(tab.length - 1);
-      return;
+  /// Per chi non ha fatto login: porta alla pagina di accesso di Keycloak. Il carrello ospite è già salvato
+  /// nel browser; al ritorno viene unito a quello del cliente e si riapre il carrello.
+  Future<void> _vaiAlLogin() async {
+    try {
+      await Model.sharedInstance.avviaLogin();
+    } catch (e) {
+      if (mounted) mostraErrore(context, e);
     }
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (context) => _PaginaAccesso()),
-    );
   }
 
   @override
@@ -192,103 +185,115 @@ class _CarrelloPaginaState extends State<CarrelloPagina>
 
   Widget _riga(RigaCarrello riga) {
     ThemeData tema = Theme.of(context);
+    List<Widget> prodotto = [
+      SizedBox(
+        width: 64,
+        height: 64,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: ImmagineProdotto(
+            url: riga.prodotto.urlImmagine,
+            altezza: 64,
+          ),
+        ),
+      ),
+      SizedBox(width: 16),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(riga.nomeProdotto, style: tema.textTheme.titleMedium),
+            Text(
+              "${formattaEuro(riga.prezzoUnitario)} cad.",
+              style: tema.textTheme.bodySmall,
+            ),
+            if (!riga.disponibile)
+              Text(
+                "Non disponibile nella quantità richiesta",
+                style: tema.textTheme.bodySmall?.copyWith(
+                  color: tema.colorScheme.error,
+                ),
+              ),
+          ],
+        ),
+      ),
+    ];
+    List<Widget> quantita = [
+      // a quantità 1 il "−" diventa un cestino: con quantità 0 la riga viene rimossa
+      IconButton(
+        tooltip: riga.quantita > 1 ? "Diminuisci" : "Rimuovi",
+        onPressed: !_invio
+            ? () => _cambiaQuantita(riga, riga.quantita - 1)
+            : null,
+        icon: Icon(
+          riga.quantita > 1
+              ? Icons.remove_circle_outline
+              : Icons.delete_outline,
+        ),
+      ),
+      // cliccando il numero si scrive la quantità a mano
+      Tooltip(
+        message: "Scrivi la quantità",
+        child: InkWell(
+          onTap: _invio ? null : () => _chiediQuantita(riga),
+          borderRadius: BorderRadius.circular(6),
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            child: Text(
+              "${riga.quantita}",
+              style: tema.textTheme.titleMedium?.copyWith(
+                decoration: TextDecoration.underline,
+              ),
+            ),
+          ),
+        ),
+      ),
+      IconButton(
+        tooltip: "Aumenta",
+        onPressed: !_invio
+            ? () => _cambiaQuantita(riga, riga.quantita + 1)
+            : null,
+        icon: Icon(Icons.add_circle_outline),
+      ),
+    ];
+    List<Widget> totale = [
+      SizedBox(
+        width: 100,
+        child: Text(
+          formattaEuro(riga.subtotale),
+          textAlign: TextAlign.right,
+          style: tema.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ),
+      IconButton(
+        tooltip: "Rimuovi",
+        onPressed: !_invio ? () => _rimuovi(riga) : null,
+        icon: Icon(Icons.delete_outline),
+      ),
+    ];
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () {
-          Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (context) => DettaglioProdotto(prodotto: riga.prodotto),
-            ),
-          );
+          Navigator.of(context).push(paginaProdotto(riga.prodotto));
         },
         child: Padding(
           padding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          child: Row(
-            children: [
-              SizedBox(
-                width: 64,
-                height: 64,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: ImmagineProdotto(
-                    url: riga.prodotto.urlImmagine,
-                    altezza: 64,
-                  ),
-                ),
-              ),
-              SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(riga.nomeProdotto, style: tema.textTheme.titleMedium),
-                    Text(
-                      "${formattaEuro(riga.prezzoUnitario)} cad.",
-                      style: tema.textTheme.bodySmall,
-                    ),
-                    if (!riga.disponibile)
-                      Text(
-                        "Non disponibile nella quantità richiesta",
-                        style: tema.textTheme.bodySmall?.copyWith(
-                          color: tema.colorScheme.error,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              // a quantità 1 il "−" diventa un cestino: con quantità 0 la riga viene rimossa
-              IconButton(
-                tooltip: riga.quantita > 1 ? "Diminuisci" : "Rimuovi",
-                onPressed: !_invio
-                    ? () => _cambiaQuantita(riga, riga.quantita - 1)
-                    : null,
-                icon: Icon(
-                  riga.quantita > 1
-                      ? Icons.remove_circle_outline
-                      : Icons.delete_outline,
-                ),
-              ),
-              // cliccando il numero si scrive la quantità a mano
-              Tooltip(
-                message: "Scrivi la quantità",
-                child: InkWell(
-                  onTap: _invio ? null : () => _chiediQuantita(riga),
-                  borderRadius: BorderRadius.circular(6),
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    child: Text(
-                      "${riga.quantita}",
-                      style: tema.textTheme.titleMedium?.copyWith(
-                        decoration: TextDecoration.underline,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              IconButton(
-                tooltip: "Aumenta",
-                onPressed: !_invio
-                    ? () => _cambiaQuantita(riga, riga.quantita + 1)
-                    : null,
-                icon: Icon(Icons.add_circle_outline),
-              ),
-              SizedBox(
-                width: 100,
-                child: Text(
-                  formattaEuro(riga.subtotale),
-                  textAlign: TextAlign.right,
-                  style: tema.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-              IconButton(
-                tooltip: "Rimuovi",
-                onPressed: !_invio ? () => _rimuovi(riga) : null,
-                icon: Icon(Icons.delete_outline),
-              ),
-            ],
+          child: LayoutBuilder(
+            builder: (context, vincoli) {
+              if (vincoli.maxWidth >= LARGHEZZA_MINIMA_RIGA_UNICA) {
+                return Row(children: [...prodotto, ...quantita, ...totale]);
+              }
+              // telefono: quantità e totale vanno sotto, altrimenti il nome non ha spazio
+              return Column(
+                children: [
+                  Row(children: prodotto),
+                  Row(children: [...quantita, Spacer(), ...totale]),
+                ],
+              );
+            },
           ),
         ),
       ),
@@ -297,58 +302,70 @@ class _CarrelloPaginaState extends State<CarrelloPagina>
 
   Widget _riepilogo(Carrello carrello) {
     ThemeData tema = Theme.of(context);
+    Widget totale = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          "${carrello.numeroArticoli} articoli",
+          style: tema.textTheme.bodyMedium,
+        ),
+        Text(
+          "Totale ${formattaEuro(carrello.totale)}",
+          style: tema.textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        if (!carrello.acquistabile)
+          Text(
+            "Rimuovi i prodotti non disponibili per procedere.",
+            style: tema.textTheme.bodySmall?.copyWith(
+              color: tema.colorScheme.error,
+            ),
+          ),
+      ],
+    );
+    List<Widget> bottoni = [
+      TextButton.icon(
+        onPressed: _invio ? null : _svuota,
+        icon: Icon(Icons.remove_shopping_cart_outlined),
+        label: Text("Svuota"),
+      ),
+      SizedBox(width: 8),
+      if (Model.sharedInstance.loggato)
+        FilledButton.icon(
+          onPressed: carrello.acquistabile && !_invio ? _checkout : null,
+          icon: Icon(Icons.payments_outlined),
+          label: Text("Procedi all'ordine"),
+        )
+      else
+        FilledButton.icon(
+          onPressed: _vaiAlLogin,
+          icon: Icon(Icons.login_rounded),
+          label: Text("Accedi per ordinare"),
+        ),
+    ];
     return Container(
       padding: EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: tema.colorScheme.surfaceContainer,
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  "${carrello.numeroArticoli} articoli",
-                  style: tema.textTheme.bodyMedium,
-                ),
-                Text(
-                  "Totale ${formattaEuro(carrello.totale)}",
-                  style: tema.textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                if (!carrello.acquistabile)
-                  Text(
-                    "Rimuovi i prodotti non disponibili per procedere.",
-                    style: tema.textTheme.bodySmall?.copyWith(
-                      color: tema.colorScheme.error,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          TextButton.icon(
-            onPressed: _invio ? null : _svuota,
-            icon: Icon(Icons.remove_shopping_cart_outlined),
-            label: Text("Svuota"),
-          ),
-          SizedBox(width: 8),
-          if (Model.sharedInstance.loggato)
-            FilledButton.icon(
-              onPressed: carrello.acquistabile && !_invio ? _checkout : null,
-              icon: Icon(Icons.payments_outlined),
-              label: Text("Procedi all'ordine"),
-            )
-          else
-            FilledButton.icon(
-              onPressed: _vaiAlLogin,
-              icon: Icon(Icons.login_rounded),
-              label: Text("Accedi per ordinare"),
-            ),
-        ],
+      child: LayoutBuilder(
+        builder: (context, vincoli) {
+          if (vincoli.maxWidth >= LARGHEZZA_MINIMA_RIGA_UNICA) {
+            return Row(children: [Expanded(child: totale), ...bottoni]);
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              totale,
+              SizedBox(height: 8),
+              Row(mainAxisAlignment: MainAxisAlignment.end, children: bottoni),
+            ],
+          );
+        },
       ),
     );
   }
@@ -413,47 +430,6 @@ class _DialogoQuantitaState extends State<_DialogoQuantita> {
         ),
         FilledButton(onPressed: _conferma, child: Text("Aggiorna")),
       ],
-    );
-  }
-}
-
-
-/// Login aperto sopra il carrello: si chiude da solo appena l'accesso riesce.
-/// Un cliente torna al carrello; un admin (che il carrello non ce l'ha) torna alla home.
-class _PaginaAccesso extends StatefulWidget {
-  @override
-  _PaginaAccessoState createState() => _PaginaAccessoState();
-}
-
-class _PaginaAccessoState extends State<_PaginaAccesso> {
-  @override
-  void initState() {
-    super.initState();
-    Model.sharedInstance.addListener(_controllaAccesso);
-  }
-
-  @override
-  void dispose() {
-    Model.sharedInstance.removeListener(_controllaAccesso);
-    super.dispose();
-  }
-
-  void _controllaAccesso() {
-    Model model = Model.sharedInstance;
-    if (!model.loggato || !mounted) return;
-    Model.sharedInstance.removeListener(_controllaAccesso);
-    if (model.cliente) {
-      Navigator.of(context).pop();
-    } else {
-      Navigator.of(context).popUntil((route) => route.isFirst);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text("Accedi")),
-      body: LogIn(),
     );
   }
 }

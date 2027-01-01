@@ -29,7 +29,7 @@ class Footer extends StatelessWidget {
             runSpacing: 4,
             children: [
               Text(
-                "© ${DateTime.now().year} ${Constants.APP_NAME} · ${Constants.FOOTER_AUTORE}",
+                "© 2026 ${Constants.APP_NAME} · ${Constants.FOOTER_AUTORE}",
                 style: stile,
               ),
               _link(context, Icons.code_rounded, "GitHub", Constants.LINK_GITHUB),

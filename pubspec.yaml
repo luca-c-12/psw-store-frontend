@@ -18,9 +18,12 @@ dependencies:
 
   # chiamate HTTP verso backend e Keycloak (come nell'esempio)
   http: ^1.2.0
-  # apertura di pagine web: registrazione e account su Keycloak (come nell'esempio)
+  # apertura di pagine web esterne (link GitHub nel piè di pagina)
   url_launcher: ^6.3.0
+  # carrello ospite e preferenze salvate nel browser (localStorage)
   shared_preferences: ^2.3.0
+  # SHA-256 del code_verifier per il login con PKCE su Keycloak
+  crypto: ^3.0.8
 
 dev_dependencies:
   flutter_test:

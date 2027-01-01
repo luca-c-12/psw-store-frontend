@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:psw_frontend/UI/Percorsi.dart';
 import 'package:psw_frontend/UI/pages/Layout.dart';
 import 'package:psw_frontend/model/support/Constants.dart';
 
 
 class App extends StatelessWidget {
+  static final OsservatorePagine _osservatore = OsservatorePagine();
 
 
   @override
@@ -27,6 +29,7 @@ class App extends StatelessWidget {
         // i widget dell'esempio usano primaryColor, che nel tema scuro sarebbe quasi nero
         primaryColor: schemaScuro.primary,
       ),
+      navigatorObservers: [_osservatore],
       home: Layout(title: Constants.APP_NAME),
     );
   }

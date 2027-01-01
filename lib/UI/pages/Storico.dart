@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:psw_frontend/UI/pages/DettaglioAsta.dart';
-import 'package:psw_frontend/UI/pages/DettaglioProdotto.dart';
+import 'package:psw_frontend/UI/Percorsi.dart';
 import 'package:psw_frontend/UI/widgets/Avvisi.dart';
 import 'package:psw_frontend/UI/widgets/ProductCard.dart';
 import 'package:psw_frontend/UI/widgets/SchedaUtente.dart';
@@ -12,6 +11,7 @@ import 'package:psw_frontend/model/objects/Cliente.dart';
 import 'package:psw_frontend/model/objects/Pagina.dart';
 import 'package:psw_frontend/model/objects/Prodotto.dart';
 import 'package:psw_frontend/model/support/Formati.dart';
+import 'package:psw_frontend/model/support/Posizione.dart';
 
 /// Storico del cliente: ordini, recensioni e offerte alle aste, in tre tab.
 class Storico extends StatelessWidget {
@@ -23,8 +23,10 @@ class Storico extends StatelessWidget {
   Widget build(BuildContext context) {
     return DefaultTabController(
       length: 3,
-      initialIndex: tabIniziale,
-      child: Scaffold(
+      initialIndex: Posizione.riprendi("tabStorico") ?? tabIniziale,
+      child: RicordaTab(
+        chiave: "tabStorico",
+        child: Scaffold(
         appBar: AppBar(
           title: Text("Il mio storico"),
           bottom: TabBar(
@@ -46,6 +48,7 @@ class Storico extends StatelessWidget {
               ],
             ),
           ),
+        ),
         ),
       ),
     );
@@ -182,12 +185,7 @@ class _StoricoOrdiniState extends State<_StoricoOrdini>
               ],
             ),
             onTap: () {
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (context) =>
-                      RiepilogoOrdine(idOrdine: ordine.idOrdine),
-                ),
-              );
+              Navigator.of(context).push(paginaOrdine(ordine.idOrdine));
             },
           ),
         );
@@ -342,11 +340,7 @@ class _StoricoRecensioniState extends State<_StoricoRecensioni>
         onTap: prodotto == null
             ? null
             : () {
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (context) => DettaglioProdotto(prodotto: prodotto),
-                  ),
-                );
+                Navigator.of(context).push(paginaProdotto(prodotto));
               },
         child: Padding(
           padding: EdgeInsets.all(12),
@@ -590,11 +584,7 @@ class _StoricoOfferteState extends State<_StoricoOfferte>
             onTap: asta == null
                 ? null
                 : () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (context) => DettaglioAsta(asta: asta),
-                      ),
-                    );
+                    Navigator.of(context).push(paginaAsta(asta));
                   },
           ),
         );
@@ -679,11 +669,7 @@ class _RiepilogoOrdineState extends State<RiepilogoOrdine>
       );
     }
     if (mounted) {
-      Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (context) => DettaglioProdotto(prodotto: prodotto),
-        ),
-      );
+      Navigator.of(context).push(paginaProdotto(prodotto));
     }
   }, imposta: (v) => _apertura = v);
 

@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:psw_frontend/UI/pages/DettaglioProdotto.dart';
+import 'package:psw_frontend/UI/Percorsi.dart';
 import 'package:psw_frontend/UI/widgets/Avvisi.dart';
 import 'package:psw_frontend/UI/widgets/Footer.dart';
 import 'package:psw_frontend/UI/widgets/ProductCard.dart';
@@ -81,11 +81,7 @@ class _DettaglioAstaState extends State<DettaglioAsta>
 
   /// Apre la pagina del prodotto messo all'asta (durante l'asta è fuori catalogo: compare "Non disponibile").
   void _apriProdotto() {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (context) => DettaglioProdotto(prodotto: _asta.prodotto),
-      ),
-    );
+    Navigator.of(context).push(paginaProdotto(_asta.prodotto));
   }
 
   @override

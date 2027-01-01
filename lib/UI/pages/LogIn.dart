@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:psw_frontend/UI/widgets/buttons/ExpandableLoginButton.dart';
 import 'package:psw_frontend/UI/widgets/dialogs/MessageDialog.dart';
 import 'package:psw_frontend/model/Model.dart';
-import 'package:psw_frontend/model/support/Constants.dart';
-import 'package:psw_frontend/model/support/LogInResult.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 
+/// Tab "Accedi". Le credenziali si inseriscono sulla pagina di Keycloak, non qui:
+/// l'app non vede mai la password. Al ritorno da Keycloak l'accesso lo completa il Layout.
 class LogIn extends StatefulWidget {
   LogIn() : super();
 
@@ -18,55 +16,34 @@ class _LogInState extends State<LogIn> {
   bool _isLoading = false;
 
 
-  @override
-  void initState() {
-    super.initState();
-  }
-
-  /// L'account è disattivato: l'accesso resta in sospeso finché l'utente non sceglie se riattivarlo.
-  Future<void> _proponiRiattivazione() async {
-    bool? riattiva = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        title: Text("Account disattivato"),
-        content: Text(
-          "Il tuo account è disattivato. Vuoi riattivarlo ed entrare? "
-          "Ordini, recensioni e saldo sono ancora quelli di prima.",
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text("No"),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text("Riattiva ed entra"),
-          ),
-        ],
-      ),
-    );
-    if (riattiva != true || !mounted) {
-      await Model.sharedInstance.annullaAccessoSospeso();
-      return;
-    }
+  /// [registrazione] false: pagina di login; true: pagina di registrazione (alla fine si è già dentro).
+  Future<void> _vaiSuKeycloak(bool registrazione) async {
     setState(() {
       _isLoading = true;
     });
-    LogInResult result = await Model.sharedInstance.riattivaAccount();
-    // dopo l'accesso questa tab sparisce, quindi la pagina potrebbe non esistere più
-    if (!mounted) return;
-    setState(() {
-      _isLoading = false;
-    });
-    if (result != LogInResult.logged) {
+    try {
+      if (registrazione) {
+        await Model.sharedInstance.avviaRegistrazione();
+      } else {
+        await Model.sharedInstance.avviaLogin();
+      }
+    } catch (e) {
+      if (!mounted) return;
       showDialog(
         context: context,
         builder: (context) => MessageDialog(
           titleText: "Ops...",
-          bodyText: "Non è stato possibile riattivare l'account.\n${Model.sharedInstance.ultimoErroreLogin ?? ''}",
+          bodyText: "Impossibile aprire la pagina di accesso.\n$e",
         ),
       );
+    } finally {
+      // di norma il browser sta già lasciando l'app; si spegne comunque l'indicatore nel caso
+      // l'utente torni indietro da Keycloak e il browser mostri la pagina com'era
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
     }
   }
 
@@ -75,11 +52,10 @@ class _LogInState extends State<LogIn> {
     return Scaffold(
       body: Stack(
         children: [
-          _isLoading ?
-          Center(
-            child: CircularProgressIndicator(),
-          ) :
-          Padding(padding: EdgeInsets.all(0)),
+          if (_isLoading)
+            Center(
+              child: CircularProgressIndicator(),
+            ),
           IgnorePointer(
             ignoring: _isLoading,
             child: Center(
@@ -88,76 +64,31 @@ class _LogInState extends State<LogIn> {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: <Widget>[
                     Padding(
-                      padding: EdgeInsets.fromLTRB(0, 10, 0, 20),
+                      padding: EdgeInsets.fromLTRB(0, 10, 0, 12),
                       child: Text(
                         "Accedi",
                         textAlign: TextAlign.center,
                         style: TextStyle(fontSize: 42, fontWeight: FontWeight.w300),
                       ),
                     ),
-                    ExpandableLogInButton(
-                      textOuterButton: "Accedi con il tuo account",
-                      onSubmit: (String email, String password) async {
-                        setState(() {
-                          _isLoading = true;
-                        });
-                        if ( email == "" || password == "" ) {
-                          showDialog(
-                            context: context,
-                            builder: (context) => MessageDialog(
-                              titleText: "Ops...",
-                              bodyText: "Tutti i campi sono necessari!",
-                            ),
-                          );
-                          setState(() {
-                            _isLoading = false;
-                          });
-                          return;
-                        }
-                        LogInResult result = await Model.sharedInstance.logIn(email, password);
-                        // dopo il login questa tab sparisce, quindi la pagina potrebbe non esistere più
-                        if ( !mounted ) return;
-                        setState(() {
-                          _isLoading = false;
-                        });
-                        if ( result == LogInResult.logged ) {
-                          // niente da fare: il Layout si aggiorna da solo
-                        }
-                        else if ( result == LogInResult.error_wrong_credentials ) {
-                          showDialog(
-                            context: context,
-                            builder: (context) => MessageDialog(
-                              titleText: "Ops...",
-                              bodyText: "Utente o password errati!",
-                            ),
-                          );
-                        }
-                        else if ( result == LogInResult.error_not_fully_setupped ) {
-                          await launchUrl(Uri.parse(Constants.LINK_ACCOUNT));
-                        }
-                        else if ( result == LogInResult.account_disattivato ) {
-                          await _proponiRiattivazione();
-                        }
-                        else {
-                          showDialog(
-                            context: context,
-                            builder: (context) => MessageDialog(
-                              titleText: "Ops...",
-                              bodyText: "Errore sconosciuto!\n${Model.sharedInstance.ultimoErroreLogin ?? ''}",
-                            ),
-                          );
-                        }
-                      },
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(24, 0, 24, 24),
+                      child: Text(
+                        "Verrai portato sulla pagina di accesso sicura di Keycloak e poi riportato qui.",
+                        textAlign: TextAlign.center,
+                      ),
                     ),
-                    // la registrazione si fa sulla pagina di Keycloak, che poi riporta qui
+                    FilledButton.icon(
+                      onPressed: () => _vaiSuKeycloak(false),
+                      icon: Icon(Icons.login_rounded),
+                      label: Text("Accedi con il tuo account"),
+                    ),
                     Padding(
                       padding: EdgeInsets.fromLTRB(0, 30, 0, 0),
                       child: Text("Non hai un account?"),
                     ),
                     TextButton.icon(
-                      onPressed: () {
-                        launchUrl(Uri.parse(Constants.LINK_REGISTRAZIONE), webOnlyWindowName: "_self");
-                      },
+                      onPressed: () => _vaiSuKeycloak(true),
                       icon: Icon(Icons.person_add_alt_1_rounded),
                       label: Text("Registrati"),
                     ),

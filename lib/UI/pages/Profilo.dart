@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:psw_frontend/UI/pages/Storico.dart';
+import 'package:psw_frontend/UI/Percorsi.dart';
 import 'package:psw_frontend/UI/widgets/Avvisi.dart';
 import 'package:psw_frontend/UI/widgets/Footer.dart';
 import 'package:psw_frontend/model/Model.dart';
@@ -77,20 +77,20 @@ class _ProfiloState extends State<Profilo> with AzioniPagina<Profilo> {
           context,
           "Procedere alla disattivazione dell'account?",
         )) ||
-        !mounted)
+        !mounted) {
       return;
+    }
     await esegui(() async {
       await Model.sharedInstance.disattivaAccount();
-      if (mounted)
+      if (mounted) {
         mostraMessaggio(context, "Account disattivato con successo.");
+      }
       await Model.sharedInstance.logOut();
     }, imposta: (v) => _invio = v);
   }
 
   void _apriStorico(int tab) {
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute(builder: (context) => Storico(tabIniziale: tab)));
+    Navigator.of(context).push(paginaStorico(tab));
   }
 
   @override

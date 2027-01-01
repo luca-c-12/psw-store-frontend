@@ -1,4 +1,4 @@
-/// Una pagina di risultati (Page<T> di Spring): Pagina.fromJson(jsonDecode(risposta), Prodotto.fromJson)
+/// Una pagina di risultati (`Page<T>` di Spring): Pagina.fromJson(jsonDecode(risposta), Prodotto.fromJson)
 class Pagina<T> {
   List<T> contenuto;
   int numero;          // numero di questa pagina (parte da 0)

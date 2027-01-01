@@ -1,15 +1,15 @@
 import 'package:flutter/material.dart';
-import 'package:psw_frontend/UI/pages/DettaglioAsta.dart';
+import 'package:psw_frontend/UI/Percorsi.dart';
 import 'package:psw_frontend/UI/widgets/Avvisi.dart';
 import 'package:psw_frontend/UI/widgets/Footer.dart';
+import 'package:psw_frontend/UI/widgets/BarraRicerca.dart';
 import 'package:psw_frontend/UI/widgets/InputField.dart';
 import 'package:psw_frontend/UI/widgets/ProductCard.dart';
-import 'package:psw_frontend/UI/widgets/buttons/CircularIconButton.dart';
 import 'package:psw_frontend/UI/widgets/buttons/StadiumButton.dart';
 import 'package:psw_frontend/model/Model.dart';
 import 'package:psw_frontend/model/objects/Asta.dart';
+import 'package:psw_frontend/model/support/Posizione.dart';
 import 'package:psw_frontend/model/objects/Pagina.dart';
-import 'package:psw_frontend/model/objects/Prodotto.dart';
 import 'package:psw_frontend/model/support/Formati.dart';
 
 
@@ -35,11 +35,19 @@ class _AsteState extends State<Aste> with AzioniPagina<Aste> {
   @override
   void initState() {
     super.initState();
+    // dopo un ricaricamento della pagina si ripete l'ultima ricerca
+    dynamic filtri = Posizione.riprendi("aste");
+    if (filtri != null) {
+      _programmate = filtri["programmate"] == true;
+      _cerca.text = filtri["nome"] ?? "";
+      _categoria = filtri["categoria"];
+    }
     _carica(daCapo: true);
   }
 
   @override
   void dispose() {
+    Posizione.ricorda("aste", null);
     _cerca.dispose();
     super.dispose();
   }
@@ -48,6 +56,7 @@ class _AsteState extends State<Aste> with AzioniPagina<Aste> {
   Future<void> _carica({bool daCapo = true}) async {
     if (_caricamento) return;
     if (daCapo) {
+      Posizione.ricorda("aste", {"programmate": _programmate, "nome": _cerca.text, "categoria": _categoria});
       setState(() {
         _pagina = 0;
         _aste.clear();
@@ -103,50 +112,30 @@ class _AsteState extends State<Aste> with AzioniPagina<Aste> {
   Widget _filtri() {
     return Padding(
       padding: EdgeInsets.fromLTRB(10, 6, 10, 0),
-      child: Row(
-        children: [
-          Flexible(
-            child: InputField(
-              labelText: "Cerca per nome",
-              controller: _cerca,
-              onSubmit: (value) {
-                if (!_caricamento) _carica(daCapo: true);
-              },
-            ),
-          ),
-          DropdownButton<String?>(
-            value: _categoria,
-            hint: Text("Tutte le categorie"),
-            items: [
-              DropdownMenuItem<String?>(
-                value: null,
-                child: Text("Tutte le categorie"),
-              ),
-              ...CATEGORIE.entries.map(
-                (e) => DropdownMenuItem<String?>(
-                  value: e.key,
-                  child: Text(e.value),
-                ),
-              ),
-            ],
-            onChanged: _caricamento
-                ? null
-                : (valore) {
-                    setState(() {
-                      _categoria = valore;
-                    });
-                    _carica(daCapo: true);
-                  },
-          ),
-          CircularIconButton(
-            icon: Icons.search_rounded,
-            onPressed: _caricamento
-                ? null
-                : () {
-                    _carica(daCapo: true);
-                  },
+      child: BarraRicerca(
+        campi: [
+          InputField(
+            labelText: "Cerca per nome",
+            controller: _cerca,
+            onSubmit: (value) {
+              if (!_caricamento) _carica(daCapo: true);
+            },
           ),
         ],
+        categoria: _categoria,
+        onCategoria: _caricamento
+            ? null
+            : (valore) {
+                setState(() {
+                  _categoria = valore;
+                });
+                _carica(daCapo: true);
+              },
+        onCerca: _caricamento
+            ? null
+            : () {
+                _carica(daCapo: true);
+              },
       ),
     );
   }
@@ -182,9 +171,7 @@ class _AsteState extends State<Aste> with AzioniPagina<Aste> {
                       ? "Inizia il ${formattaDataOra(asta.dataInizio)}"
                       : "Termina il ${formattaDataOra(asta.dataFine)}",
                   onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(builder: (context) => DettaglioAsta(asta: asta)),
-                    );
+                    Navigator.of(context).push(paginaAsta(asta));
                   },
                 );
               },

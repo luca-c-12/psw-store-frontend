@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:psw_frontend/UI/Percorsi.dart';
 import 'package:flutter/services.dart';
-import 'package:psw_frontend/UI/pages/DettaglioAsta.dart';
-import 'package:psw_frontend/UI/pages/DettaglioProdotto.dart';
-import 'package:psw_frontend/UI/pages/Storico.dart';
 import 'package:psw_frontend/UI/widgets/Avvisi.dart';
 import 'package:psw_frontend/UI/widgets/ProductCard.dart';
 import 'package:psw_frontend/UI/widgets/SchedaUtente.dart';
@@ -13,6 +11,7 @@ import 'package:psw_frontend/model/objects/Cliente.dart';
 import 'package:psw_frontend/model/objects/Pagina.dart';
 import 'package:psw_frontend/model/objects/Prodotto.dart';
 import 'package:psw_frontend/model/support/Formati.dart';
+import 'package:psw_frontend/model/support/Posizione.dart';
 
 /// Area dell'amministratore: prodotti, aste, ordini e utenti.
 class Admin extends StatefulWidget {
@@ -158,11 +157,7 @@ class _AdminState extends State<Admin> with AzioniPagina<Admin> {
 
   /// Clic su un prodotto: apre la sua pagina (per un prodotto nascosto compare "Non disponibile").
   void _apriProdotto(ProdottoAdmin prodotto) {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (context) => DettaglioProdotto(prodotto: prodotto.prodotto),
-      ),
-    );
+    Navigator.of(context).push(paginaProdotto(prodotto.prodotto));
   }
 
   Future<void> _apriFormProdotto({ProdottoAdmin? daModificare}) async {
@@ -224,8 +219,9 @@ class _AdminState extends State<Admin> with AzioniPagina<Admin> {
     if (!await chiediConferma(
       context,
       "Annullare l'asta di ${asta.prodotto.nome}?",
-    ))
+    )) {
       return;
+    }
     if (!mounted) return;
     await esegui(
       () async {
@@ -243,9 +239,7 @@ class _AdminState extends State<Admin> with AzioniPagina<Admin> {
 
   /// Clic su un'asta: apre la sua pagina con le offerte.
   Future<void> _apriAsta(Asta asta) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute(builder: (context) => DettaglioAsta(asta: asta)),
-    );
+    await Navigator.of(context).push(paginaAsta(asta));
     if (mounted) _caricaAste();
   }
 
@@ -360,7 +354,10 @@ class _AdminState extends State<Admin> with AzioniPagina<Admin> {
   Widget build(BuildContext context) {
     return DefaultTabController(
       length: 4,
-      child: Scaffold(
+      initialIndex: Posizione.riprendi("tabAdmin") ?? 0,
+      child: RicordaTab(
+        chiave: "tabAdmin",
+        child: Scaffold(
         body: Column(
           children: [
             TabBar(
@@ -383,6 +380,7 @@ class _AdminState extends State<Admin> with AzioniPagina<Admin> {
             ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -455,41 +453,54 @@ class _AdminState extends State<Admin> with AzioniPagina<Admin> {
     );
   }
 
+  /// true sul telefono: i comandi delle righe non stanno accanto al testo.
+  bool get _stretto => MediaQuery.sizeOf(context).width < 600;
+
   Widget _rigaProdotto(ProdottoAdmin pa) {
     Prodotto p = pa.prodotto;
+    List<Widget> azioni = [
+      IconButton(
+        tooltip: "Modifica",
+        onPressed: _invio
+            ? null
+            : () => _apriFormProdotto(daModificare: pa),
+        icon: Icon(Icons.edit_outlined),
+      ),
+      IconButton(
+        tooltip: "Giacenza",
+        onPressed: _invio ? null : () => _impostaGiacenza(pa),
+        icon: Icon(Icons.inventory_outlined),
+      ),
+      SizedBox(width: 8),
+      Text(pa.visibile ? "Visibile" : "Nascosto"),
+      Switch(
+        value: pa.visibile,
+        onChanged: _invio
+            ? null
+            : (valore) => _cambiaVisibilita(pa, valore),
+      ),
+    ];
+    Widget riga = ListTile(
+      onTap: () => _apriProdotto(pa),
+      leading: _miniatura(p.urlImmagine),
+      title: Text(p.nome),
+      subtitle: Text(
+        "${formattaEuro(p.prezzo)} · ${pa.quantita} pz · ${p.nomeCategoria}",
+      ),
+      trailing: _stretto
+          ? null
+          : Row(mainAxisSize: MainAxisSize.min, children: azioni),
+    );
+    if (!_stretto) return Card(child: riga);
     return Card(
-      child: ListTile(
-        onTap: () => _apriProdotto(pa),
-        leading: _miniatura(p.urlImmagine),
-        title: Text(p.nome),
-        subtitle: Text(
-          "${formattaEuro(p.prezzo)} · ${pa.quantita} pz · ${p.nomeCategoria}",
-        ),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            IconButton(
-              tooltip: "Modifica",
-              onPressed: _invio
-                  ? null
-                  : () => _apriFormProdotto(daModificare: pa),
-              icon: Icon(Icons.edit_outlined),
-            ),
-            IconButton(
-              tooltip: "Giacenza",
-              onPressed: _invio ? null : () => _impostaGiacenza(pa),
-              icon: Icon(Icons.inventory_outlined),
-            ),
-            SizedBox(width: 8),
-            Text(pa.visibile ? "Visibile" : "Nascosto"),
-            Switch(
-              value: pa.visibile,
-              onChanged: _invio
-                  ? null
-                  : (valore) => _cambiaVisibilita(pa, valore),
-            ),
-          ],
-        ),
+      child: Column(
+        children: [
+          riga,
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [...azioni, SizedBox(width: 8)],
+          ),
+        ],
       ),
     );
   }
@@ -501,11 +512,12 @@ class _AdminState extends State<Admin> with AzioniPagina<Admin> {
           padding: EdgeInsets.all(12),
           child: Row(
             children: [
-              Text(
-                "Aste in corso e programmate",
-                style: Theme.of(context).textTheme.titleMedium,
+              Expanded(
+                child: Text(
+                  "Aste in corso e programmate",
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
               ),
-              Spacer(),
               IconButton(
                 tooltip: "Aggiorna",
                 onPressed: _caricamentoAste ? null : _caricaAste,
@@ -541,13 +553,21 @@ class _AdminState extends State<Admin> with AzioniPagina<Admin> {
                               "dal ${formattaDataOra(asta.dataInizio)} al ${formattaDataOra(asta.dataFine)}",
                             ),
                             isThreeLine: true,
-                            trailing: OutlinedButton.icon(
-                              onPressed: _invio
-                                  ? null
-                                  : () => _annullaAsta(asta),
-                              icon: Icon(Icons.cancel_outlined),
-                              label: Text("Annulla"),
-                            ),
+                            trailing: _stretto
+                                ? IconButton(
+                                    tooltip: "Annulla",
+                                    onPressed: _invio
+                                        ? null
+                                        : () => _annullaAsta(asta),
+                                    icon: Icon(Icons.cancel_outlined),
+                                  )
+                                : OutlinedButton.icon(
+                                    onPressed: _invio
+                                        ? null
+                                        : () => _annullaAsta(asta),
+                                    icon: Icon(Icons.cancel_outlined),
+                                    label: Text("Annulla"),
+                                  ),
                           ),
                         ),
                       )
@@ -637,14 +657,7 @@ class _AdminState extends State<Admin> with AzioniPagina<Admin> {
                           ),
                         ),
                         onTap: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (context) => RiepilogoOrdine(
-                                idOrdine: ordine.idOrdine,
-                                admin: true,
-                              ),
-                            ),
-                          );
+                          Navigator.of(context).push(paginaOrdine(ordine.idOrdine, admin: true));
                         },
                       ),
                     );
@@ -1170,8 +1183,9 @@ class _FormAstaState extends State<_FormAsta> {
                       TextButton(
                         onPressed: () async {
                           DateTime? scelta = await _scegliDataOra(_dataInizio);
-                          if (scelta != null)
+                          if (scelta != null) {
                             setState(() => _dataInizio = scelta);
+                          }
                         },
                         child: Text("Scegli"),
                       ),

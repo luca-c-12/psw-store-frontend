@@ -1,8 +1,11 @@
 String _dueCifre(int n) => n.toString().padLeft(2, '0');
 
-/// 12.5 → "€ 12,50"
+/// 12.5 → "€ 12,50", 28999.99 → "€ 28.999,99"
 String formattaEuro(double valore) {
-  return "€ ${valore.toStringAsFixed(2).replaceAll('.', ',')}";
+  List<String> parti = valore.toStringAsFixed(2).split('.');
+  // un punto davanti a ogni gruppo di tre cifre intere, tranne all'inizio
+  String intera = parti[0].replaceAllMapped(RegExp(r'(?<=\d)(?=(\d{3})+$)'), (_) => '.');
+  return "€ $intera,${parti[1]}";
 }
 
 /// → "05/10/2026"

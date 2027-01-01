@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:psw_frontend/model/managers/RestManager.dart';
 import 'package:psw_frontend/model/objects/Asta.dart';
@@ -9,6 +10,7 @@ import 'package:psw_frontend/model/objects/Carrello.dart';
 import 'package:psw_frontend/model/objects/Cliente.dart';
 import 'package:psw_frontend/model/objects/Pagina.dart';
 import 'package:psw_frontend/model/objects/Prodotto.dart';
+import 'package:psw_frontend/model/support/Browser.dart';
 import 'package:psw_frontend/model/support/Constants.dart';
 import 'package:psw_frontend/model/support/Formati.dart';
 import 'package:psw_frontend/model/support/LogInResult.dart';
@@ -74,51 +76,201 @@ class Model extends ChangeNotifier {
 
 
   // ============================= AUTENTICAZIONE =============================
+  //
+  // Login e registrazione avvengono sulla pagina di Keycloak (flusso authorization code con PKCE):
+  //  1. avviaLogin / avviaRegistrazione generano un segreto casuale (code_verifier), ne salvano una copia
+  //     nel browser e mandano a Keycloak solo il suo hash SHA-256 (code_challenge);
+  //  2. l'utente inserisce le credenziali su Keycloak, che riporta il browser all'app con ?code=...&state=...
+  //     (l'app si ricarica da capo: per questo il segreto va salvato e non tenuto in memoria);
+  //  3. all'avvio, _completaAccessoDaKeycloak scambia il codice con i token mostrando il code_verifier:
+  //     chi intercettasse il codice non potrebbe usarlo senza il segreto.
+  // L'app non vede mai la password. Il backend non cambia: riceve sempre lo stesso JWT.
+  //
+  // Rientro silenzioso: i token restano solo in memoria, quindi ricaricando la pagina si perdono. Keycloak però
+  // tiene nel browser un proprio cookie di sessione (HttpOnly, sul suo dominio, illeggibile da JavaScript).
+  // All'avvio, se l'utente era dentro, l'app torna su Keycloak con prompt=none: se la sessione di Keycloak è
+  // ancora attiva arriva subito un nuovo codice, senza mostrare nulla; altrimenti Keycloak risponde
+  // "login_required" e si resta ospiti. Nel browser si salva solo un flag, mai un token.
+  // Pagina, tab e filtri da riaprire dopo ogni passaggio da Keycloak li ricorda Posizione.
 
-  Future<LogInResult> logIn(String email, String password) async {
-    try{
-      _ultimoErroreLogin = null;
-      Map<String, String> params = Map();
-      params["grant_type"] = "password";
-      params["client_id"] = Constants.CLIENT_ID;
-      params["username"] = email;
-      params["password"] = password;
-      // controllaStato false: anche con le credenziali sbagliate serve il corpo con "error_description"
+  static const String _CHIAVE_ACCESSO_IN_CORSO = "accesso_keycloak_in_corso";
+  // presente finché l'utente è dentro: all'avvio dice se tentare il rientro silenzioso
+  static const String _CHIAVE_SESSIONE_ATTIVA = "sessione_keycloak_attiva";
+  static const String _CARATTERI_CASUALI = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";
+
+  /// Parametri con cui Keycloak ha riportato il browser all'app (vuota in un avvio normale). La imposta main().
+  Map<String, String> rispostaKeycloak = {};
+
+  bool _accessoInCorso = false;
+
+  /// true mentre si riattiva un account (il Layout mostra un indicatore).
+  bool get accessoInCorso => _accessoInCorso;
+
+  /// Porta il browser sulla pagina di login di Keycloak.
+  Future<void> avviaLogin() {
+    return _vaiSuKeycloak(Constants.REQUEST_AUTORIZZAZIONE);
+  }
+
+  /// Porta il browser sulla pagina di registrazione di Keycloak: finita la registrazione si è già dentro.
+  Future<void> avviaRegistrazione() {
+    return _vaiSuKeycloak(Constants.REQUEST_REGISTRAZIONE);
+  }
+
+  /// [silenzioso] true: rientro con prompt=none, Keycloak non mostra nessuna pagina.
+  /// ErroreApi se Keycloak non risponde: si resta nell'app invece di finire su una pagina di errore del browser.
+  Future<void> _vaiSuKeycloak(String percorso, {bool silenzioso = false}) async {
+    await _restManager.makeGetRequest(Constants.ADDRESS_AUTHENTICATION_SERVER, Constants.REQUEST_CONFIGURAZIONE)
+        .timeout(Duration(seconds: 5), onTimeout: () => throw ErroreApi(0, "Il server di accesso non risponde."));
+    String verifier = _stringaCasuale(64);
+    String state = _stringaCasuale(32);
+    // base64url senza "=" finali, come richiesto da PKCE
+    String challenge = base64Url.encode(sha256.convert(ascii.encode(verifier)).bytes).replaceAll("=", "");
+    // l'app torna alla stessa pagina da cui è partita (es. http://localhost:4200/)
+    String redirectUri = "${Uri.base.origin}${Uri.base.path}";
+    // nella memoria della scheda: due schede che accedono insieme non si sovrascrivono i dati
+    bool salvato = salvaNellaScheda(_CHIAVE_ACCESSO_IN_CORSO, jsonEncode({
+      "state": state,
+      "verifier": verifier,
+      "redirect_uri": redirectUri,
+      "silenzioso": silenzioso,
+    }));
+    if (!salvato) throw ErroreApi(0, "Il browser blocca il salvataggio dei dati: non è possibile accedere.");
+    Uri indirizzo = Uri.http(Constants.ADDRESS_AUTHENTICATION_SERVER, percorso, {
+      "client_id": Constants.CLIENT_ID,
+      "response_type": "code",
+      "scope": "openid",
+      "redirect_uri": redirectUri,
+      "state": state,
+      "code_challenge": challenge,
+      "code_challenge_method": "S256",
+      if (silenzioso) "prompt": "none",
+    });
+    // si resta nella stessa scheda, Keycloak poi riporta qui
+    vaiAllaPagina(indirizzo, sostituisci: silenzioso);
+  }
+
+  String _stringaCasuale(int lunghezza) {
+    Random casuale = Random.secure();
+    return String.fromCharCodes(List.generate(lunghezza,
+        (_) => _CARATTERI_CASUALI.codeUnitAt(casuale.nextInt(_CARATTERI_CASUALI.length))));
+  }
+
+  /// All'avvio dell'app: completa l'accesso se si sta tornando da Keycloak, altrimenti prova a riprendere la
+  /// sessione che c'era prima del ricaricamento. Il carrello ospite va ripristinato prima dell'accesso,
+  /// perché al login viene unito a quello del cliente.
+  /// [esito] null se non c'era nessun accesso da completare; [inUscita] true se il browser sta passando da
+  /// Keycloak: l'app sta per ricaricarsi e non serve mostrare nulla.
+  Future<({LogInResult? esito, bool inUscita})> avvia() async {
+    // senza i dati salvati alla partenza la risposta non serve più (es. indirizzo vecchio): è un avvio normale
+    bool ritorno = (rispostaKeycloak.containsKey("code") || rispostaKeycloak.containsKey("error")) &&
+        leggiDallaScheda(_CHIAVE_ACCESSO_IN_CORSO) != null;
+    if (!ritorno && await _sessioneDaRiprendere()) {
+      try {
+        await _vaiSuKeycloak(Constants.REQUEST_AUTORIZZAZIONE, silenzioso: true);
+        return (esito: null, inUscita: true);
+      } catch (_) {
+        // Keycloak non risponde: si resta ospiti, al prossimo ricaricamento si riprova
+      }
+    }
+    await ripristinaCarrelloOspite();
+    return (esito: ritorno ? await _completaAccessoDaKeycloak() : null, inUscita: false);
+  }
+
+  Future<bool> _sessioneDaRiprendere() async {
+    try {
+      return (await SharedPreferences.getInstance()).getBool(_CHIAVE_SESSIONE_ATTIVA) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Salva o cancella il flag "l'utente è dentro". Se lo storage non funziona si rinuncia al rientro silenzioso.
+  Future<void> _ricordaSessione(bool attiva) async {
+    try {
+      SharedPreferences prefs = await SharedPreferences.getInstance();
+      if (attiva) {
+        await prefs.setBool(_CHIAVE_SESSIONE_ATTIVA, true);
+      } else {
+        await prefs.remove(_CHIAVE_SESSIONE_ATTIVA);
+      }
+    } catch (_) {}
+  }
+
+  /// Controlla la risposta di Keycloak e scambia il codice con i token. null se un rientro silenzioso non
+  /// riesce: si resta ospiti senza messaggi.
+  Future<LogInResult?> _completaAccessoDaKeycloak() async {
+    Map<String, String> risposta = rispostaKeycloak;
+    rispostaKeycloak = {};
+    String? codice = risposta["code"];
+    String? erroreKeycloak = risposta["error"];
+    // i dati salvati alla partenza valgono una volta sola, come il codice
+    Map<String, dynamic> salvato = jsonDecode(leggiDallaScheda(_CHIAVE_ACCESSO_IN_CORSO)!);
+    salvaNellaScheda(_CHIAVE_ACCESSO_IN_CORSO, null);
+    // rientro silenzioso: qualunque esito negativo si gestisce senza disturbare, restando ospiti
+    bool silenzioso = salvato["silenzioso"] == true;
+    if (erroreKeycloak != null) {
+      if (silenzioso) {
+        // di solito "login_required": la sessione su Keycloak è scaduta o chiusa
+        await _ricordaSessione(false);
+        return null;
+      }
+      _ultimoErroreLogin = risposta["error_description"] == "authentication_expired"
+          ? "La pagina di accesso è scaduta. Riprova ad accedere."
+          : risposta["error_description"] ?? erroreKeycloak;
+      return LogInResult.error_unknown;
+    }
+    // lo state deve essere quello generato da questa app: altrimenti la risposta non è nostra
+    if (salvato["state"] != risposta["state"]) {
+      _ultimoErroreLogin = "Risposta di accesso non valida o già usata. Riprova ad accedere.";
+      return LogInResult.error_unknown;
+    }
+
+    try {
+      Map<String, String> params = {
+        "grant_type": "authorization_code",
+        "client_id": Constants.CLIENT_ID,
+        "code": codice!,
+        "redirect_uri": salvato["redirect_uri"] as String,
+        "code_verifier": salvato["verifier"] as String,
+      };
+      // controllaStato false: in caso di errore serve il corpo con "error_description"
       String result = await _restManager.makePostRequest(Constants.ADDRESS_AUTHENTICATION_SERVER, Constants.REQUEST_LOGIN, params, type: TypeHeader.urlencoded, controllaStato: false);
-      _authenticationData = AuthenticationData.fromJson(jsonDecode(result));
-      if ( _authenticationData!.hasError() ) {
-        String? errore = _authenticationData!.error;
-        _authenticationData = null;
-        _ultimoErroreLogin = errore;
-        if ( errore == "Invalid user credentials" ) {
-          return LogInResult.error_wrong_credentials;
+      AuthenticationData dati = AuthenticationData.fromJson(jsonDecode(result));
+      if (dati.hasError()) {
+        if (silenzioso) {
+          await _ricordaSessione(false);
+          return null;
         }
-        else if ( errore == "Account is not fully set up" ) {
-          return LogInResult.error_not_fully_setupped;
-        }
-        else {
-          return LogInResult.error_unknown;
-        }
+        _ultimoErroreLogin = dati.error;
+        return LogInResult.error_unknown;
       }
-      // l'accesso non è ancora completo: prima si controlla che l'account non sia disattivato
-      AuthenticationData dati = _authenticationData!;
-      _authenticationData = null;
-      _leggiDatiDalToken(dati.accessToken!);
-      if (_ruoli.contains("CLIENTE") && !_ruoli.contains("ADMIN") && await _accountDisattivato(dati.accessToken!)) {
-        _accessoSospeso = dati;
-        return LogInResult.account_disattivato;
-      }
-      return await _completaAccesso(dati);
+      return await _accediConToken(dati);
     }
     catch (e) {
-      _authenticationData = null;
+      if (silenzioso) {
+        await _ricordaSessione(false);
+        return null;
+      }
       _ultimoErroreLogin = e.toString();
       return LogInResult.error_unknown;
     }
   }
 
+  /// Token ricevuti: prima di completare l'accesso si controlla che l'account del cliente non sia disattivato.
+  Future<LogInResult> _accediConToken(AuthenticationData dati) async {
+    _ultimoErroreLogin = null;
+    _leggiDatiDalToken(dati.accessToken!);
+    if (_ruoli.contains("CLIENTE") && !_ruoli.contains("ADMIN") && await _accountDisattivato(dati.accessToken!)) {
+      _accessoSospeso = dati;
+      return LogInResult.account_disattivato;
+    }
+    return await _completaAccesso(dati);
+  }
+
   /// Rende effettivo il login: token, rinnovo automatico, avviso alle pagine e carrello.
   Future<LogInResult> _completaAccesso(AuthenticationData dati) async {
+    // al prossimo avvio si proverà a riprendere la sessione di Keycloak senza chiedere la password
+    await _ricordaSessione(true);
     _authenticationData = dati;
     _restManager.token = _authenticationData!.accessToken;
     _timerRefresh?.cancel();
@@ -168,6 +320,8 @@ class Model extends ChangeNotifier {
     AuthenticationData? dati = _accessoSospeso;
     _accessoSospeso = null;
     if (dati == null) return LogInResult.error_unknown;
+    _accessoInCorso = true;
+    notifyListeners();
     try {
       _restManager.token = dati.accessToken;
       await _restManager.makePostRequest(Constants.ADDRESS_STORE_SERVER, Constants.REQUEST_RIATTIVA, null);
@@ -180,6 +334,9 @@ class Model extends ChangeNotifier {
       _nomeUtente = null;
       await _chiudiSessioneKeycloak(dati.refreshToken);
       return LogInResult.error_unknown;
+    } finally {
+      _accessoInCorso = false;
+      notifyListeners();
     }
   }
 
@@ -189,6 +346,7 @@ class Model extends ChangeNotifier {
     _accessoSospeso = null;
     _ruoli = [];
     _nomeUtente = null;
+    await _ricordaSessione(false);
     if (dati != null) {
       await _chiudiSessioneKeycloak(dati.refreshToken);
     }
@@ -239,6 +397,8 @@ class Model extends ChangeNotifier {
 
   /// Azzera lo stato della sessione (timer, token, ruoli, carrello, profilo) e avvisa le pagine.
   void _terminaSessione() {
+    // uscita, sessione scaduta o token rifiutato: al prossimo avvio niente rientro silenzioso
+    _ricordaSessione(false);
     _timerRefresh?.cancel();
     _timerRefresh = null;
     _restManager.token = null;
@@ -280,13 +440,15 @@ class Model extends ChangeNotifier {
     }
     if(categoria != null) {
       String testo = categoria.trim();
-      if(testo.isNotEmpty)
+      if(testo.isNotEmpty) {
         params["categoria"] = testo;
+      }
     }
 
       String value = brand.trim();
-      if(value.isNotEmpty)
+      if(value.isNotEmpty) {
         params["brand"] = value;
+      }
 
 
     String risposta = await _restManager.makeGetRequest(Constants.ADDRESS_STORE_SERVER, Constants.REQUEST_PRODOTTI, params);

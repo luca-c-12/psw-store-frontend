@@ -1,12 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:psw_frontend/UI/Percorsi.dart';
 import 'package:psw_frontend/UI/pages/Admin.dart';
 import 'package:psw_frontend/UI/pages/Aste.dart';
 import 'package:psw_frontend/UI/pages/CarrelloPagina.dart';
 import 'package:psw_frontend/UI/pages/Catalogo.dart';
 import 'package:psw_frontend/UI/pages/LogIn.dart';
 import 'package:psw_frontend/UI/pages/Profilo.dart';
+import 'package:psw_frontend/UI/widgets/Riattivazione.dart';
+import 'package:psw_frontend/UI/widgets/dialogs/MessageDialog.dart';
 import 'package:psw_frontend/model/Model.dart';
 import 'package:psw_frontend/model/support/Constants.dart';
+import 'package:psw_frontend/model/support/LogInResult.dart';
+import 'package:psw_frontend/model/support/Posizione.dart';
 
 
 class Layout extends StatefulWidget {
@@ -21,17 +26,52 @@ class Layout extends StatefulWidget {
 
 class _LayoutState extends State<Layout> {
   late String title;
+  bool _pronto = false;       // false finché non si sa se l'utente è dentro
+  String? _tabDaRiaprire;     // la tab in cui si era prima del ricaricamento
 
   @override
   void initState() {
     super.initState();
-    Model.sharedInstance.ripristinaCarrelloOspite();
+    _avvia();
+  }
+
+  /// Accesso (ritorno da Keycloak o ripresa della sessione), poi si riaprono la tab e le pagine di prima.
+  Future<void> _avvia() async {
+    var (:esito, :inUscita) = await Model.sharedInstance.avvia();
+    if (inUscita) return;
+    List<Route<void>> pagine = await pagineDaRiaprire();
+    if (!mounted) return;
+    setState(() {
+      _tabDaRiaprire = Posizione.riprendi("tab");
+      _pronto = true;
+    });
+    for (Route<void> pagina in pagine) {
+      Navigator.of(context).push(pagina);
+    }
+    if (esito == LogInResult.account_disattivato) {
+      await proponiRiattivazione(context);
+    } else if (esito == LogInResult.error_unknown) {
+      showDialog(
+        context: context,
+        builder: (context) => MessageDialog(
+          titleText: "Accesso non riuscito",
+          bodyText: Model.sharedInstance.ultimoErroreLogin ?? "Errore sconosciuto.",
+        ),
+      );
+    }
+  }
+
+  /// Posizione della tab da riaprire, una volta sola. Se non c'è più (sessione scaduta) si va su "Accedi" per
+  /// chi era nel profilo o nell'area admin, altrimenti sul catalogo.
+  int _tabIniziale(List<String> nomi) {
+    String? nome = _tabDaRiaprire;
+    _tabDaRiaprire = null;
+    if (!nomi.contains(nome) && (nome == "Profilo" || nome == "Admin")) nome = "Accedi";
+    return nome != null && nomi.contains(nome) ? nomi.indexOf(nome) : 0;
   }
 
 
-  _LayoutState(String title) {
-    this.title = title;
-  }
+  _LayoutState(this.title);
 
 
   @override
@@ -39,6 +79,9 @@ class _LayoutState extends State<Layout> {
     // le tab dipendono da chi è collegato:
     //   ospite: Catalogo | Aste | (Carrello) | Accedi    cliente: Catalogo | Aste | Carrello | Profilo
     //   admin:  Catalogo | Aste | Admin
+    if (!_pronto) {
+      return Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
     return ListenableBuilder(
       listenable: Model.sharedInstance,
       builder: (context, _) {
@@ -74,11 +117,16 @@ class _LayoutState extends State<Layout> {
           tabs.add(Tab(text: "Accedi", icon: Icon(Icons.login_rounded)));
           pagine.add(LogIn());
         }
+        List<String> nomi = tabs.map((t) => t.text!).toList();
         return DefaultTabController(
           // cambia con il tipo di utente: le tab ripartono dalla prima
           key: ValueKey("${model.loggato}-${model.admin}"),
           length: tabs.length,
-          child: Scaffold(
+          initialIndex: _tabIniziale(nomi),
+          child: RicordaTab(
+            chiave: "tab",
+            nomi: nomi,
+            child: Scaffold(
             appBar: AppBar(
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.vertical(
@@ -94,6 +142,16 @@ class _LayoutState extends State<Layout> {
                 ],
               ),
               actions: [
+                // riattivazione dell'account in corso
+                if (model.accessoInCorso)
+                  Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 12),
+                    child: SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  ),
                 if (model.loggato) ...[
                   Center(child: Text("Ciao, ${model.nomeUtente ?? ''}")),
                   IconButton(
@@ -118,6 +176,7 @@ class _LayoutState extends State<Layout> {
                 ),
               ),
             ),
+          ),
           ),
         );
       },

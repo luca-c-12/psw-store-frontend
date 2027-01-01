@@ -8,7 +8,7 @@ import 'package:psw_frontend/model/objects/Pagina.dart';
 import 'package:psw_frontend/model/objects/Prodotto.dart';
 import 'package:psw_frontend/model/support/Constants.dart';
 import 'package:psw_frontend/model/support/Formati.dart';
-import 'package:psw_frontend/UI/pages/CarrelloPagina.dart';
+import 'package:psw_frontend/UI/Percorsi.dart';
 
 class DettaglioProdotto extends StatefulWidget {
   final Prodotto prodotto;
@@ -146,8 +146,9 @@ class _DettaglioProdottoState extends State<DettaglioProdotto>
     if (!await chiediConferma(
       context,
       "Eliminare la recensione di ${r.autore ?? 'Anonimo'}?",
-    ))
+    )) {
       return;
+    }
     if (!mounted) return;
     await esegui(
       () async {
@@ -165,14 +166,7 @@ class _DettaglioProdottoState extends State<DettaglioProdotto>
 
   /// Apre il carrello sopra questa pagina: da lì si procede all'ordine.
   void _apriCarrello() {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (context) => Scaffold(
-          appBar: AppBar(title: Text("Carrello")),
-          body: CarrelloPagina(),
-        ),
-      ),
-    );
+    Navigator.of(context).push(paginaCarrello());
   }
 
   @override

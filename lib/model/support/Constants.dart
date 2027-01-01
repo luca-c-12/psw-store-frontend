@@ -9,6 +9,12 @@ class Constants {
   // authentication (psw-frontend è un client pubblico: niente client secret)
   static final String REALM = "psw";
   static final String CLIENT_ID = "psw-frontend";
+  // pagine di Keycloak su cui l'app reindirizza il browser (login e registrazione, flusso authorization code + PKCE)
+  static final String REQUEST_AUTORIZZAZIONE = "/realms/" + REALM + "/protocol/openid-connect/auth";
+  static final String REQUEST_REGISTRAZIONE = "/realms/" + REALM + "/protocol/openid-connect/registrations";
+  // si può leggere senza accesso: serve a sapere se Keycloak è raggiungibile
+  static final String REQUEST_CONFIGURAZIONE = "/realms/" + REALM + "/.well-known/openid-configuration";
+  // endpoint dei token: scambio del codice ricevuto da Keycloak e rinnovo con il refresh token
   static final String REQUEST_LOGIN = "/realms/" + REALM + "/protocol/openid-connect/token";
   static final String REQUEST_LOGOUT = "/realms/" + REALM + "/protocol/openid-connect/logout";
 
@@ -40,15 +46,7 @@ class Constants {
 
   static const String CHIAVE_CARRELLO_OSPITE = "carrello_ospite";
 
-  // links
-  static final String LINK_REGISTRAZIONE = "http://" + ADDRESS_AUTHENTICATION_SERVER + "/realms/" + REALM
-      + "/protocol/openid-connect/registrations?client_id=" + CLIENT_ID
-      + "&response_type=code&scope=openid&redirect_uri=http://localhost:4200/"
-      // il client richiede PKCE anche qui: il code_challenge è fittizio perché il codice restituito non si usa
-      + "&code_challenge_method=S256&code_challenge=registrazionePswFrontendCodiceFittizio0123456";
-  static final String LINK_ACCOUNT = "http://" + ADDRESS_AUTHENTICATION_SERVER + "/realms/" + REALM + "/account";
-
-  // footer (testi segnaposto da sostituire)
+  // piè di pagina
   static final String FOOTER_PROGETTO = "Progetto per l'esame di Piattaforme Software per Applicazioni su Web";
   static final String FOOTER_AUTORE = "Luca Cirelli";
   //static final String FOOTER_EMAIL = "";

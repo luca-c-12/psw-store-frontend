@@ -45,6 +45,19 @@ class Prodotto {
     );
   }
 
+  Map<String, dynamic> toJson() {
+    return {
+      'codiceProdotto': codiceProdotto,
+      'nome': nome,
+      'descrizione': descrizione,
+      'brand': brand,
+      'prezzo': prezzo,
+      'categoria': categoria,
+      'disponibile': disponibile,
+      'urlImmagine': urlImmagine,
+    };
+  }
+
   String get nomeCategoria => CATEGORIE[categoria] ?? categoria;
 
   @override

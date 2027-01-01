@@ -1,14 +1,15 @@
 import 'package:flutter/material.dart';
-import 'package:psw_frontend/UI/pages/DettaglioProdotto.dart';
+import 'package:psw_frontend/UI/Percorsi.dart';
 import 'package:psw_frontend/UI/widgets/Avvisi.dart';
 import 'package:psw_frontend/UI/widgets/Footer.dart';
+import 'package:psw_frontend/UI/widgets/BarraRicerca.dart';
 import 'package:psw_frontend/UI/widgets/InputField.dart';
 import 'package:psw_frontend/UI/widgets/ProductCard.dart';
-import 'package:psw_frontend/UI/widgets/buttons/CircularIconButton.dart';
 import 'package:psw_frontend/UI/widgets/buttons/StadiumButton.dart';
 import 'package:psw_frontend/model/Model.dart';
 import 'package:psw_frontend/model/objects/Pagina.dart';
 import 'package:psw_frontend/model/objects/Prodotto.dart';
+import 'package:psw_frontend/model/support/Posizione.dart';
 
 class Catalogo extends StatefulWidget {
   Catalogo() : super();
@@ -31,11 +32,19 @@ class _CatalogoState extends State<Catalogo> with AzioniPagina<Catalogo>{
   @override
   void initState() {
     super.initState();
+    // dopo un ricaricamento della pagina si ripete l'ultima ricerca
+    dynamic filtri = Posizione.riprendi("catalogo");
+    if (filtri != null) {
+      _searchFiledController.text = filtri["nome"] ?? "";
+      _searchByBrandController.text = filtri["marca"] ?? "";
+      _categoria = filtri["categoria"];
+    }
     _search(daCapo: true);
   }
 
   @override
   void dispose() {
+    Posizione.ricorda("catalogo", null);
     _searchFiledController.dispose();
     _searchByBrandController.dispose();
     super.dispose();
@@ -56,57 +65,37 @@ class _CatalogoState extends State<Catalogo> with AzioniPagina<Catalogo>{
   Widget top() {
     return Padding(
       padding: EdgeInsets.fromLTRB(10, 10, 10, 10),
-      child: Row(
-        children: [
-          Flexible(
-            child: InputField(
-              labelText: "Cerca per nome",
-              controller: _searchFiledController,
-              onSubmit: (value) {
-                _search(daCapo: true);
-              },
-            ),
-          ),
-          Flexible(
-            child: InputField(
-              labelText: "Marca",
-              controller: _searchByBrandController,
-              onSubmit: (value) {
-                _search(daCapo: true);
-              }
-            ),
-          ),
-          DropdownButton<String?>(
-            value: _categoria,
-            hint: Text("Tutte le categorie"),
-            items: [
-              DropdownMenuItem<String?>(
-                value: null,
-                child: Text("Tutte le categorie"),
-              ),
-              ...CATEGORIE.entries.map(
-                (e) => DropdownMenuItem<String?>(
-                  value: e.key,
-                  child: Text(e.value),
-                ),
-              ),
-            ],
-            onChanged: _searching
-                ? null
-                : (valore) {
-                    setState(() {
-                      _categoria = valore;
-                    });
-                    _search(daCapo: true);
-                  },
-          ),
-          CircularIconButton(
-            icon: Icons.search_rounded,
-            onPressed: () {
+      child: BarraRicerca(
+        campi: [
+          InputField(
+            labelText: "Cerca per nome",
+            controller: _searchFiledController,
+            onSubmit: (value) {
               _search(daCapo: true);
             },
           ),
+          InputField(
+            labelText: "Marca",
+            controller: _searchByBrandController,
+            onSubmit: (value) {
+              _search(daCapo: true);
+            }
+          ),
         ],
+        categoria: _categoria,
+        onCategoria: _searching
+            ? null
+            : (valore) {
+                setState(() {
+                  _categoria = valore;
+                });
+                _search(daCapo: true);
+              },
+        onCerca: _searching
+            ? null
+            : () {
+                _search(daCapo: true);
+              },
       ),
     );
   }
@@ -142,12 +131,7 @@ class _CatalogoState extends State<Catalogo> with AzioniPagina<Catalogo>{
                 return ProductCard(
                   product: _products[index],
                   onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (context) =>
-                            DettaglioProdotto(prodotto: _products[index]),
-                      ),
-                    );
+                    Navigator.of(context).push(paginaProdotto(_products[index]));
                   },
                 );
               },
@@ -179,6 +163,11 @@ class _CatalogoState extends State<Catalogo> with AzioniPagina<Catalogo>{
   Future<void> _search({bool daCapo = true}) async {
     if (_searching) return;
     if (daCapo) {
+      Posizione.ricorda("catalogo", {
+        "nome": _searchFiledController.text,
+        "marca": _searchByBrandController.text,
+        "categoria": _categoria,
+      });
       setState(() {
         _pagina = 0;
         _products.clear();

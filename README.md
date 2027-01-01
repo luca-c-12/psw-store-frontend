@@ -2,9 +2,10 @@
 
 Web client of **PSW Store**, a demo e-commerce with a product catalogue and **timed auctions**. Built with Flutter Web and Material 3.
 
-University project for **Piattaforme Software per Applicazioni su Web** (*Software Platforms for Web Applications*), A.Y. **2025/2026**, Computer Engineering, **University of Calabria** (Italy).
+University project for **Piattaforme Software per Applicazioni su Web** (*Software Platforms for Web Applications*)<br>
+**A.Y.&nbsp;2025/2026** · Computer Engineering · **University of Calabria** (Italy)
 
-> **Backend (Spring Boot, PostgreSQL, Keycloak):** [progetto_piattaforme](https://github.com/luca-c-12/progetto_piattaforme)
+> **Backend (Spring Boot, PostgreSQL, Keycloak):** [psw-store-backend](https://github.com/luca-c-12/psw-store-backend)
 
 ![Catalogue](docs/catalogue.png)
 
@@ -50,11 +51,11 @@ After a page reload the user is still logged in, on the same tab, page and searc
 
 ## Getting started
 
-**Requirements:** Flutter 3.35 or later, Chrome, and the [backend](https://github.com/luca-c-12/progetto_piattaforme) running (it also starts Keycloak and the database).
+**Requirements:** Flutter 3.35 or later, Chrome, and the [backend](https://github.com/luca-c-12/psw-store-backend) running (it also starts Keycloak and the database).
 
 ```bash
-git clone https://github.com/luca-c-12/psw_frontend.git
-cd psw_frontend
+git clone https://github.com/luca-c-12/psw-store-frontend.git
+cd psw-store-frontend
 flutter pub get
 flutter run -d chrome --web-port 4200
 ```
@@ -97,7 +98,7 @@ flowchart TB
 ## Directory tree
 
 ```text
-psw_frontend/
+psw-store-frontend/
 ├── docs/                            Screenshots used in this README
 ├── lib/
 │   ├── main.dart                    Entry point: reads Keycloak's reply, then starts the app
